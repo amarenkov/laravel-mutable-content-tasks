@@ -4,6 +4,7 @@ namespace Amarenkov\MutableContentTasks\Tests\Feature;
 
 use DomainException;
 
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
 
 use Amarenkov\MutableContent\Domain\Log\LogData;
@@ -273,5 +274,41 @@ class ServicesTest extends TestCase
         $this->assertFalse($task->fresh()->isClosed());
         Event::assertDispatchedTimes(PointReopened::class, 1);
         $this->assertTrue(Time::of($actor)->on($task)->start()->isRunning());
+    }
+
+    public function test_time_starts_and_stops_at_a_moment_in_the_past(): void
+    {
+        $actor = Actor::forUser($this->user);
+        $first = Points::new(PointType::TASK)->by($actor)->fields(['excerpt' => 'First'])->save();
+        $second = Points::new(PointType::TASK)->by($actor)->fields(['excerpt' => 'Second'])->save();
+        $failure = function (callable $action): ?string {
+            try {
+                $action();
+            } catch (DomainException $exception) {
+                return $exception->getMessage();
+            }
+
+            return null;
+        };
+
+        Carbon::setTestNow('2026-10-12 10:30:00');
+
+        $entry = Time::of($actor)->on($first)->at(Carbon::parse('2026-10-12 10:00:00'))->start();
+        $this->assertSame(1800, $entry->seconds());
+
+        $next = Time::of($actor)->on($second)->at(Carbon::parse('2026-10-12 10:10:00.700'))->start();
+        $this->assertSame(600, $entry->fresh()->seconds());
+        $this->assertSame('2026-10-12 10:10:00', $next->getDateTime(TimeEntry::FIELD_FROM)->format('Y-m-d H:i:s'));
+
+        $this->assertSame(__('mutable-content-tasks::tasks.time_tracked_later'), $failure(fn () => Time::of($actor)->at(Carbon::parse('2026-10-12 10:05:00'))->stop()));
+        $this->assertSame(__('mutable-content-tasks::tasks.time_tracked_later'), $failure(fn () => Time::of($actor)->on($first)->at(Carbon::parse('2026-10-12 10:05:00'))->start()));
+        $this->assertSame(__('mutable-content-tasks::tasks.time_in_future'), $failure(fn () => Time::of($actor)->at(Carbon::parse('2026-10-12 11:00:00'))->stop()));
+        $this->assertTrue($next->fresh()->isRunning());
+
+        $this->assertSame(1200, Time::of($actor)->at(Carbon::parse('2026-10-12 10:30:00'))->stop()->seconds());
+        $this->assertNull(Time::of($actor)->at(Carbon::parse('2026-10-12 10:05:00'))->stop());
+        $this->assertSame(__('mutable-content-tasks::tasks.time_tracked_later'), $failure(fn () => Time::of($actor)->on($first)->at(Carbon::parse('2026-10-12 10:20:00'))->start()));
+
+        Carbon::setTestNow();
     }
 }

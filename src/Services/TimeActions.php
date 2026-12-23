@@ -4,6 +4,8 @@ namespace Amarenkov\MutableContentTasks\Services;
 
 use DomainException;
 
+use Carbon\CarbonInterface;
+
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -25,6 +27,8 @@ class TimeActions
     protected ?Point $point = null;
 
     protected ?string $comment = null;
+
+    protected ?Carbon $at = null;
 
     // public
     public function __construct(
@@ -52,9 +56,20 @@ class TimeActions
     }
 
     /**
-     * Start an entry now, stopping the running one; an entry already running on the same point goes on.
+     * Moment of start or stop in the past instead of now, e.g. an action queued offline.
+     */
+    public function at(?CarbonInterface $at): static
+    {
+        $this->at = $at ? Carbon::instance($at)->startOfSecond() : null;
+
+        return $this;
+    }
+
+    /**
+     * Start an entry now (or at the moment given by at()), stopping the running one; an entry already running on the
+     * same point goes on.
      *
-     * @throws DomainException when the point is closed
+     * @throws DomainException when the point is closed, the moment is in the future or time is tracked after it
      */
     public function start(): TimeEntry
     {
@@ -69,7 +84,7 @@ class TimeActions
                 return $running;
             }
 
-            $now = Carbon::now();
+            $now = $this->moment();
 
             $this->stopAt($now);
 
@@ -90,14 +105,40 @@ class TimeActions
     }
 
     /**
-     * Stop the running entry; null if nothing is running.
+     * Stop the running entry now (or at the moment given by at()); null if nothing is running.
+     *
+     * @throws DomainException when the moment is in the future or time is tracked after it
      */
     public function stop(): ?TimeEntry
     {
-        return DB::transaction(fn () => $this->stopAt(Carbon::now()));
+        return DB::transaction(fn () => TimeEntry::running($this->worker) ? $this->stopAt($this->moment()) : null);
     }
 
     // protected
+    protected function moment(): Carbon
+    {
+        $now = Carbon::now();
+
+        if ($this->at === null) {
+            return $now;
+        }
+
+        if ($this->at > $now) {
+            throw new DomainException(__('mutable-content-tasks::tasks.time_in_future'));
+        }
+
+        $later = TimeEntry::query()
+            ->whereField(TimeEntry::FIELD_ACTOR_ID, $this->worker->id)
+            ->where(fn ($query) => $query->whereField(TimeEntry::FIELD_FROM, '>=', $this->at)->orWhereField(TimeEntry::FIELD_TO, '>', $this->at))
+            ->exists();
+
+        if ($later) {
+            throw new DomainException(__('mutable-content-tasks::tasks.time_tracked_later'));
+        }
+
+        return $this->at->copy();
+    }
+
     protected function stopAt(Carbon $at): ?TimeEntry
     {
         $entry = TimeEntry::running($this->worker);

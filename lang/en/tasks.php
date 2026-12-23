@@ -13,4 +13,5 @@ return [
     'time_in_future' => 'Time cannot be in the future.',
     'time_period_empty' => 'The end must be later than the start.',
     'time_overlap' => 'The period overlaps another time entry.',
+    'time_tracked_later' => 'Time is already tracked after this moment.',
 ];

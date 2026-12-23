@@ -7,6 +7,10 @@ and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Time::of()->at()`: start or stop time at a moment in the past (an action queued offline); a moment in the future or one with time already tracked after it is refused.
+
 ## [0.4.0] - 2026-11-06
 
 Requires `amarenkov/laravel-mutable-content` ^0.9.
