@@ -57,6 +57,7 @@ Points::of($part)->by($me)->delete();
 
 Time::of($me)->on($task)->comment('Models')->start();
 Time::of($me)->stop();
+Time::of($me)->at($moment)->stop(); // a past moment, e.g. an action queued offline
 Time::entry($entry)->by($me)->update([TimeEntry::FIELD_FROM => now()->subHour(), TimeEntry::FIELD_POINT_ID => $task->id]);
 Time::entry($entry)->by($me)->delete();
 
